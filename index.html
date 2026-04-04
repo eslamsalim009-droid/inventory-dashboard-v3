@@ -744,60 +744,41 @@ var lastHash=null;
 
 function fetchLive() {
   setLiveBar("sync");
-  // Strategy: fetch() with direct URL (no redirect, CORS OK) \u2192 works everywhere
-  // Fallback: JSONP with /exec \u2192 works on Chrome
-  tryFetch(0);
-}
-
-var FETCH_URLS = [
-  "https://script.googleusercontent.com/macros/echo?user_content_key=AWDtjMXOumNo8J81Ie_cotQNBzuixilv_I9GLcKS-OJCHN4M4Eh25VRvbqp7LYudDM9BCulGiHIlT0ws1ljm4xpsrcl_06tagmyOJUecYlObIZ4XrUmp7om6uj36wcx4Um-1ehiA-bID6nhWSbE9Puco3jKS7i7CLPK9cMJWyfEmM4lNvscy6qVXf4GhyRRA1QTNtd4PSYw4vYc6MhhMMFACBLPSaMf91wrlEEGm_MpKZKifQYcLqpG0_K52u7E1XKiKDIZI8s5pGofleOztxCAR1VuAat7Jgw&lib=Mf5whD27Ll-Ias_8OFOdp669trQ2SjXFj",
-  null  // JSONP fallback
-];
-
-function tryFetch(idx) {
-  if (idx >= FETCH_URLS.length || FETCH_URLS[idx] === null) {
-    // Fallback: JSONP
-    doJSONP();
-    return;
-  }
-  var url = FETCH_URLS[idx] + (FETCH_URLS[idx].indexOf("?") >= 0 ? "&" : "?") + "cb=" + Date.now();
-  fetch(url, { cache: "no-store", mode: "cors" })
-    .then(function(res) {
-      if (!res.ok) throw new Error("HTTP " + res.status);
-      return res.json();
-    })
-    .then(function(json) {
-      if (!json || !json.data || !json.data.length) throw new Error("empty");
-      processData(json);
-      setLiveBar("live");
-      scheduleRefresh();
-    })
-    .catch(function(err) {
-      console.warn("Fetch " + idx + " failed:", err.message);
-      tryFetch(idx + 1);
-    });
-}
-
-function doJSONP() {
   var cbName = "inv_cb_" + Date.now();
   var tmr = setTimeout(function() {
     cleanupJSONP(cbName);
+    console.warn("JSONP timeout");
     setLiveBar("off");
     scheduleRefresh();
   }, 15000);
+
   window[cbName] = function(json) {
     clearTimeout(tmr);
     cleanupJSONP(cbName);
     try {
       if (!json || !json.data || !json.data.length) throw new Error("empty");
-      processData(json);
+      var hstr = json.count + "_" + JSON.stringify(json.data[0]).slice(0, 100);
+      var hh = 5381;
+      for (var i = 0; i < hstr.length; i++) hh = ((hh << 5) + hh + hstr.charCodeAt(i)) | 0;
+      if (hh !== lastHash) {
+        lastHash = hh;
+        raw = normalise(json.data);
+        var f = document.getElementById("foot");
+        if (f) f.textContent = "Google Sheets \u00b7 " + t("updated") + " " +
+          new Date().toLocaleString(lang === "ar" ? "ar-SA" : "en-GB");
+        buildFilters();
+        applyFilters();
+        flashKPIs();
+      }
       setLiveBar("live");
       scheduleRefresh();
     } catch(e) {
+      console.warn("JSONP parse error:", e.message);
       setLiveBar("off");
       scheduleRefresh();
     }
   };
+
   var s = document.createElement("script");
   s.id = "jsonp-s";
   s.src = API_URL + "?callback=" + cbName + "&cb=" + Date.now();
@@ -814,20 +795,6 @@ function cleanupJSONP(cbName) {
   delete window[cbName];
   var s = document.getElementById("jsonp-s");
   if (s && s.parentNode) s.parentNode.removeChild(s);
-}
-
-function processData(json) {
-  var hstr = json.count + "_" + JSON.stringify(json.data[0]).slice(0,100);
-  var hh = 5381;
-  for (var i = 0; i < hstr.length; i++) hh = ((hh << 5) + hh + hstr.charCodeAt(i)) | 0;
-  if (hh !== lastHash) {
-    lastHash = hh;
-    raw = normalise(json.data);
-    var f = document.getElementById("foot");
-    if (f) f.textContent = "Google Sheets \u00b7 " + t("updated") + " " +
-      new Date().toLocaleString(lang === "ar" ? "ar-SA" : "en-GB");
-    buildFilters(); applyFilters(); flashKPIs();
-  }
 }
 
 
