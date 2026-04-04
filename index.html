@@ -578,7 +578,58 @@ function tp(k,v){var s=t(k);for(var p in v)s=s.replace("{{"+p+"}}",v[p]);return 
 var MO={November_2025:1,December_2025:2,January_2026:3,February_2026:4,March_2026:5};
 var MK={November_2025:"m1",December_2025:"m2",January_2026:"m3",February_2026:"m4",March_2026:"m5"};
 var TK={"Size adjustment":"t_size","Color adjustment":"t_color","Inventory Adjustments - add":"t_add","Color adjustment & Size adjustment":"t_mixed","From warehouse to warehouse":"t_wh"};
-function ml(k){return MK[k]?t(MK[k]):k;}
+
+/* Dynamic month sort \u2014 handles any new month automatically */
+var MONTH_NAMES_EN={
+  January:1,February:2,March:3,April:4,May:5,June:6,
+  July:7,August:8,September:9,October:10,November:11,December:12
+};
+var MONTH_NAMES_AR={
+  "January":"\u064A\u0646\u0627\u064A\u0631","February":"\u0641\u0628\u0631\u0627\u064A\u0631",
+  "March":"\u0645\u0627\u0631\u0633","April":"\u0623\u0628\u0631\u064A\u0644",
+  "May":"\u0645\u0627\u064A\u0648","June":"\u064A\u0648\u0646\u064A\u0648",
+  "July":"\u064A\u0648\u0644\u064A\u0648","August":"\u0623\u063A\u0633\u0637\u0633",
+  "September":"\u0633\u0628\u062A\u0645\u0628\u0631","October":"\u0623\u0643\u062A\u0648\u0628\u0631",
+  "November":"\u0646\u0648\u0641\u0645\u0628\u0631","December":"\u062F\u064A\u0633\u0645\u0628\u0631"
+};
+
+function parseMonthKey(k) {
+  /* Parses "November_2025", "April_2026", "April_2026" etc \u2192 {year, month_num} */
+  var parts = (k || "").replace(/_/g, " ").trim().split(" ");
+  if (parts.length >= 2) {
+    var monthName = parts[0];
+    var year = parseInt(parts[parts.length - 1]) || 0;
+    var mnum = MONTH_NAMES_EN[monthName] || 0;
+    return year * 100 + mnum;
+  }
+  return 0;
+}
+
+function sortMonths(months) {
+  return months.slice().sort(function(a, b) {
+    var va = MO[a] || parseMonthKey(a);
+    var vb = MO[b] || parseMonthKey(b);
+    return va - vb;
+  });
+}
+
+function ml(k) {
+  /* Known months \u2192 translated. New months \u2192 auto-translate */
+  if (MK[k]) return t(MK[k]);
+  /* Auto-translate: "April_2026" \u2192 "\u0623\u0628\u0631\u064A\u0644 2026" or "April 2026" */
+  var parts = (k || "").replace(/_/g, " ").trim().split(" ");
+  if (parts.length >= 2) {
+    var monthName = parts[0];
+    var year = parts[parts.length - 1];
+    if (lang === "ar") {
+      return (MONTH_NAMES_AR[monthName] || monthName) + " " + year;
+    } else {
+      return monthName + " " + year;
+    }
+  }
+  return k;
+}
+
 function tl(k){return TK[k]?t(TK[k]):k;}
 
 var CLR=["#1E7EC8","#00CFD5","#00B87A","#F5A623","#8B6FD4","#E8404A","#D45EA0","#00A878","#FF6B6B","#4ECDC4","#45B7D1","#96CEB4","#FFEAA7","#DDA0DD","#98D8C8"];
@@ -690,31 +741,96 @@ function scheduleRefresh(){if(rfTmr)clearTimeout(rfTmr);rfTmr=setTimeout(fetchLi
 
 /* \u2500 JSONP LIVE FETCH \u2500 */
 var lastHash=null;
-function fetchLive(){
+
+function fetchLive() {
   setLiveBar("sync");
-  var cbName="inv_cb_"+Date.now();
-  var tmr=setTimeout(function(){cleanupJSONP(cbName);setLiveBar("off");scheduleRefresh();},15000);
-  window[cbName]=function(json){
-    clearTimeout(tmr);cleanupJSONP(cbName);
-    try{
-      if(!json||!json.data||!json.data.length)throw new Error("empty");
-      var hstr=json.count+"_"+JSON.stringify(json.data[0]).slice(0,100);
-      var hh=5381;for(var i=0;i<hstr.length;i++)hh=((hh<<5)+hh+hstr.charCodeAt(i))|0;
-      if(hh!==lastHash){
-        lastHash=hh;raw=normalise(json.data);
-        var f=document.getElementById("foot");
-        if(f)f.textContent="Google Sheets \u00b7 "+t("updated")+" "+new Date().toLocaleString(lang==="ar"?"ar-SA":"en-GB");
-        buildFilters();applyFilters();flashKPIs();
-      }
-      setLiveBar("live");scheduleRefresh();
-    }catch(e){console.warn("JSONP:",e.message);setLiveBar("off");scheduleRefresh();}
+  // Strategy: fetch() with direct URL (no redirect, CORS OK) \u2192 works everywhere
+  // Fallback: JSONP with /exec \u2192 works on Chrome
+  tryFetch(0);
+}
+
+var FETCH_URLS = [
+  "https://script.googleusercontent.com/macros/echo?user_content_key=AWDtjMXOumNo8J81Ie_cotQNBzuixilv_I9GLcKS-OJCHN4M4Eh25VRvbqp7LYudDM9BCulGiHIlT0ws1ljm4xpsrcl_06tagmyOJUecYlObIZ4XrUmp7om6uj36wcx4Um-1ehiA-bID6nhWSbE9Puco3jKS7i7CLPK9cMJWyfEmM4lNvscy6qVXf4GhyRRA1QTNtd4PSYw4vYc6MhhMMFACBLPSaMf91wrlEEGm_MpKZKifQYcLqpG0_K52u7E1XKiKDIZI8s5pGofleOztxCAR1VuAat7Jgw&lib=Mf5whD27Ll-Ias_8OFOdp669trQ2SjXFj",
+  null  // JSONP fallback
+];
+
+function tryFetch(idx) {
+  if (idx >= FETCH_URLS.length || FETCH_URLS[idx] === null) {
+    // Fallback: JSONP
+    doJSONP();
+    return;
+  }
+  var url = FETCH_URLS[idx] + (FETCH_URLS[idx].indexOf("?") >= 0 ? "&" : "?") + "cb=" + Date.now();
+  fetch(url, { cache: "no-store", mode: "cors" })
+    .then(function(res) {
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return res.json();
+    })
+    .then(function(json) {
+      if (!json || !json.data || !json.data.length) throw new Error("empty");
+      processData(json);
+      setLiveBar("live");
+      scheduleRefresh();
+    })
+    .catch(function(err) {
+      console.warn("Fetch " + idx + " failed:", err.message);
+      tryFetch(idx + 1);
+    });
+}
+
+function doJSONP() {
+  var cbName = "inv_cb_" + Date.now();
+  var tmr = setTimeout(function() {
+    cleanupJSONP(cbName);
+    setLiveBar("off");
+    scheduleRefresh();
+  }, 15000);
+  window[cbName] = function(json) {
+    clearTimeout(tmr);
+    cleanupJSONP(cbName);
+    try {
+      if (!json || !json.data || !json.data.length) throw new Error("empty");
+      processData(json);
+      setLiveBar("live");
+      scheduleRefresh();
+    } catch(e) {
+      setLiveBar("off");
+      scheduleRefresh();
+    }
   };
-  var s=document.createElement("script");s.id="jsonp-s";
-  s.src=API_URL+(API_URL.indexOf("?")>=0?"&":"?")+"callback="+cbName+"&cb="+Date.now();
-  s.onerror=function(){clearTimeout(tmr);cleanupJSONP(cbName);setLiveBar("off");scheduleRefresh();};
+  var s = document.createElement("script");
+  s.id = "jsonp-s";
+  s.src = API_URL + "?callback=" + cbName + "&cb=" + Date.now();
+  s.onerror = function() {
+    clearTimeout(tmr);
+    cleanupJSONP(cbName);
+    setLiveBar("off");
+    scheduleRefresh();
+  };
   document.head.appendChild(s);
 }
-function cleanupJSONP(cb){delete window[cb];var s=document.getElementById("jsonp-s");if(s&&s.parentNode)s.parentNode.removeChild(s);}
+
+function cleanupJSONP(cbName) {
+  delete window[cbName];
+  var s = document.getElementById("jsonp-s");
+  if (s && s.parentNode) s.parentNode.removeChild(s);
+}
+
+function processData(json) {
+  var hstr = json.count + "_" + JSON.stringify(json.data[0]).slice(0,100);
+  var hh = 5381;
+  for (var i = 0; i < hstr.length; i++) hh = ((hh << 5) + hh + hstr.charCodeAt(i)) | 0;
+  if (hh !== lastHash) {
+    lastHash = hh;
+    raw = normalise(json.data);
+    var f = document.getElementById("foot");
+    if (f) f.textContent = "Google Sheets \u00b7 " + t("updated") + " " +
+      new Date().toLocaleString(lang === "ar" ? "ar-SA" : "en-GB");
+    buildFilters(); applyFilters(); flashKPIs();
+  }
+}
+
+
 function manualRefresh(){if(rfTmr)clearTimeout(rfTmr);if(cdTmr)clearInterval(cdTmr);var el=document.getElementById("lcd");if(el)el.textContent="";fetchLive();}
 
 /* \u2500 DATA \u2500 */
@@ -745,7 +861,7 @@ function flashKPIs(){["kv0","kv1","kv2","kv3","kv4","kv5"].forEach(function(id){
 
 /* \u2500 FILTERS \u2500 */
 function buildFilters(){
-  var months=uniq(raw.map(function(r){return r.date;})).sort(function(a,b){return(MO[a]||0)-(MO[b]||0);});
+  var months=sortMonths(uniq(raw.map(function(r){return r.date;})));
   var types=uniq(raw.map(function(r){return r.procType;}));
   var stores=uniq(raw.map(function(r){return r.store;})).sort();
   var pm=document.getElementById("gf-m").value,pt=document.getElementById("gf-t").value,ps=document.getElementById("gf-s").value;
@@ -764,7 +880,7 @@ function resetFilters(){["gf-m","gf-t","gf-s"].forEach(function(id){document.get
 
 /* \u2500 META \u2500 */
 function updMeta(){
-  var ds=uniq(filt.map(function(r){return r.date;})).sort(function(a,b){return(MO[a]||0)-(MO[b]||0);});
+  var ds=uniq(filt.map(function(r){return r.date;}));
   var a=ml(ds[0])||"\u2014",b=ml(ds[ds.length-1])||"\u2014";
   var txt=(a===b?a:a+" \u2013 "+b)+"  \u00b7  "+t("updated")+" "+new Date().toLocaleTimeString(lang==="ar"?"ar-SA":"en-GB");
   ["ph-meta","ph-stores-meta","ph-sizes-meta","ph-items-meta","ph-details-meta"].forEach(function(id){var el=document.getElementById(id);if(el)el.textContent=txt;});
@@ -833,7 +949,7 @@ function buildOverviewCharts(){
   if(!filt.length)return;
   // Monthly bar+line
   var bm={};filt.forEach(function(r){if(!bm[r.date])bm[r.date]={o:0,q:0};bm[r.date].o++;bm[r.date].q+=Math.abs(r.quantity);});
-  var mk=Object.keys(bm).sort(function(a,b){return(MO[a]||0)-(MO[b]||0);});
+  var mk=Object.keys(bm);
   var ml2=mk.map(ml),mo=mk.map(function(k){return bm[k].o;}),mq=mk.map(function(k){return bm[k].q;});
   dC("m");
   charts.m=new Chart(document.getElementById("cm"),{type:"bar",data:{labels:ml2,datasets:[
@@ -878,7 +994,7 @@ function buildStoresCharts(){
 
   // Monthly trend top 8 stores
   var top8=sorted.slice(0,8).map(function(e){return e[0];});
-  var months=Object.keys(Object.assign.apply(Object,[{}].concat(filt.map(function(r){var o={};o[r.date]=1;return o;})))).sort(function(a,b){return(MO[a]||0)-(MO[b]||0);});
+  var months=Object.keys(Object.assign.apply(Object,[{}].concat(filt.map(function(r){var o={};o[r.date]=1;return o;}))));
   var datasets=top8.map(function(store,i){return{label:store.split(" - ").slice(-1)[0]||store,data:months.map(function(mo){return filt.filter(function(r){return r.store===store&&r.date===mo;}).length;}),borderColor:CLR[i],backgroundColor:CLR[i]+"33",borderWidth:1.5,pointRadius:2,fill:false,tension:.3};});
   dC("cstore-trend");
   charts["cstore-trend"]=new Chart(document.getElementById("cstore-trend"),{type:"line",data:{labels:months.map(ml),datasets:datasets},options:{responsive:true,maintainAspectRatio:false,interaction:{mode:"index",intersect:false},plugins:{legend:{display:true,labels:{color:TC,font:{size:9},boxWidth:8}},tooltip:TT},scales:{x:{grid:{display:false},ticks:{color:TC,font:{size:10}}},y:{grid:{color:GC},ticks:{color:TC,font:{size:10}},beginAtZero:true}}}});
